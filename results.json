@@ -1,14 +1,34 @@
 {
-  "total_processed": 1,
-  "total_failed": 1,
+  "total_processed": 20,
+  "total_failed": 0,
   "output_files": [
+    "output/DJI_20261029112527_0004_T.npy",
+    "output/DJI_20261029112552_0005_T.npy",
+    "output/DJI_20261029112658_0006_T.npy",
+    "output/DJI_20261029112747_0007_T.npy",
+    "output/DJI_20261029112854_0008_T.npy",
+    "output/DJI_20261029112914_0009_T.npy",
+    "output/DJI_20261029112939_0010_T.npy",
+    "output/DJI_20261029113039_0011_T.npy",
+    "output/DJI_20261029113255_0012_T.npy",
+    "output/DJI_20261029113343_0013_T.npy",
+    "output/DJI_20261029113405_0014_T.npy",
+    "output/DJI_20261029113434_0015_T.npy",
+    "output/DJI_20261029113606_0016_T.npy",
+    "output/DJI_20261029113648_0017_T.npy",
+    "output/DJI_20261029113700_0018_T.npy",
+    "output/DJI_20261029113750_0019_T.npy",
+    "output/DJI_20261029113823_0020_T.npy",
+    "output/DJI_20261029113852_0021_T.npy",
+    "output/DJI_20261029113931_0022_T.npy",
     "output/DJI_20261029113942_0023_T.npy"
   ],
-  "failed_files": [
-    {
-      "filename": "DJI_20261029113942_0023_T.JPG",
-      "error": "Object of type <class 'PIL.TiffImagePlugin.IFDRational'> not JSON serializable"
-    }
-  ],
-  "aggregate_statistics": {}
+  "failed_files": [],
+  "aggregate_statistics": {
+    "total_images": 20,
+    "global_min_temp": 2.0758445262908936,
+    "global_max_temp": 4.149802207946777,
+    "global_mean_temp": 3.2767042994499205,
+    "global_std_temp": 0.4669565756801301
+  }
 }

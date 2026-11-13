@@ -155,6 +155,26 @@ class BatchProcessor:
                 return float(obj)
             elif isinstance(obj, bytes):
                 return obj.hex()
+            # Handle PIL IFDRational and other PIL types
+            elif hasattr(obj, 'numerator') and hasattr(obj, 'denominator'):
+                # PIL IFDRational - guard against zero denominator
+                try:
+                    denom = float(obj.denominator)
+                    if denom != 0:
+                        return float(obj.numerator) / denom
+                    else:
+                        return str(obj)  # Return as string if division would fail
+                except (ValueError, TypeError):
+                    return str(obj)
+            elif hasattr(obj, '__float__'):
+                # Any object that can be converted to float
+                try:
+                    return float(obj)
+                except (ValueError, TypeError):
+                    pass
+            elif hasattr(obj, '__str__') and type(obj).__module__.startswith('PIL'):
+                # Other PIL types - convert to string
+                return str(obj)
             raise TypeError(f"Object of type {type(obj)} not JSON serializable")
         
         with open(path, "w") as f:
