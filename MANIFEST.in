@@ -1,0 +1,2 @@
+recursive-include thermal_tuning *.py
+include README.md REFERENCES.md EXAMPLES.md LICENSE
