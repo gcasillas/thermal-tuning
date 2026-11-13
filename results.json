@@ -1,0 +1,14 @@
+{
+  "total_processed": 1,
+  "total_failed": 1,
+  "output_files": [
+    "output/DJI_20261029113942_0023_T.npy"
+  ],
+  "failed_files": [
+    {
+      "filename": "DJI_20261029113942_0023_T.JPG",
+      "error": "Object of type <class 'PIL.TiffImagePlugin.IFDRational'> not JSON serializable"
+    }
+  ],
+  "aggregate_statistics": {}
+}

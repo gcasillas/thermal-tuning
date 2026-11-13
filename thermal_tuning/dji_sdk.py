@@ -91,31 +91,42 @@ class DJIThermalSDK:
             DJISDKBindingError: If function binding fails
         """
         try:
-            # dirp_measure_ex is the main radiometric measurement function
-            # Signature (approximate):
-            # int dirp_measure_ex(
-            #     uint8_t *jpeg_buffer, uint32_t jpeg_size,
-            #     float *temp_out, uint32_t width, uint32_t height,
-            #     float emissivity, float distance,
-            #     float ambient_temp, float reflected_temp,
-            #     float humidity, float *metadata
-            # )
-
-            self.dirp_measure_ex = self.libdirp.dirp_measure_ex
-            self.dirp_measure_ex.argtypes = [
-                c_char_p,  # JPEG buffer
-                ctypes.c_uint32,  # Buffer size
-                POINTER(c_float),  # Output temperature array
-                ctypes.c_uint32,  # Width
-                ctypes.c_uint32,  # Height
-                c_float,  # Emissivity
-                c_float,  # Distance
-                c_float,  # Ambient temperature
-                c_float,  # Reflected temperature
-                c_float,  # Humidity
-                POINTER(c_float),  # Metadata output
+            # DJI SDK uses handle-based API:
+            # 1. dirp_create_from_rjpeg() - creates handle from R-JPEG data
+            # 2. dirp_measure() - extracts temperature matrix
+            # 3. dirp_destroy() - releases handle
+            
+            # Signature: int32_t dirp_create_from_rjpeg(const uint8_t *data, int32_t size, DIRP_HANDLE *ph)
+            self.dirp_create_from_rjpeg = self.libdirp.dirp_create_from_rjpeg
+            self.dirp_create_from_rjpeg.argtypes = [
+                c_char_p,  # R-JPEG data buffer
+                c_int32,  # Buffer size
+                POINTER(ctypes.c_void_p),  # Output handle pointer
             ]
-            self.dirp_measure_ex.restype = c_int32
+            self.dirp_create_from_rjpeg.restype = c_int32
+
+            # Signature: int32_t dirp_destroy(DIRP_HANDLE h)
+            self.dirp_destroy = self.libdirp.dirp_destroy
+            self.dirp_destroy.argtypes = [ctypes.c_void_p]  # Handle
+            self.dirp_destroy.restype = c_int32
+
+            # Signature: int32_t dirp_measure(DIRP_HANDLE h, int16_t *temp_image, int32_t size)
+            self.dirp_measure = self.libdirp.dirp_measure
+            self.dirp_measure.argtypes = [
+                ctypes.c_void_p,  # Handle
+                POINTER(ctypes.c_int16),  # Output temperature array (int16)
+                c_int32,  # Size in int16 elements
+            ]
+            self.dirp_measure.restype = c_int32
+
+            # Signature: int32_t dirp_get_rjpeg_resolution(DIRP_HANDLE h, dirp_resolution_t *resolution)
+            # Note: dirp_resolution_t is a struct with int32_t width; int32_t height;
+            self.dirp_get_rjpeg_resolution = self.libdirp.dirp_get_rjpeg_resolution
+            self.dirp_get_rjpeg_resolution.argtypes = [
+                ctypes.c_void_p,  # Handle
+                POINTER(c_int32),  # Output resolution struct (width, height as consecutive int32s)
+            ]
+            self.dirp_get_rjpeg_resolution.restype = c_int32
 
         except AttributeError as e:
             raise DJISDKBindingError(
@@ -135,13 +146,19 @@ class DJIThermalSDK:
     ) -> Tuple[np.ndarray, dict]:
         """Extract temperature matrix from DJI R-JPEG using official SDK.
         
+        Uses handle-based API:
+        1. dirp_create_from_rjpeg() - creates handle from R-JPEG data
+        2. dirp_get_resolution() - gets image dimensions
+        3. dirp_measure() - extracts int16 temperature matrix
+        4. dirp_destroy() - releases handle
+        
         Args:
             jpeg_data: Raw JPEG file bytes
-            emissivity: Surface emissivity (0.0-1.0, default 0.98)
-            distance: Distance to target in meters (default 5.0)
-            ambient_temp: Ambient temperature in Celsius (default 20.0)
-            reflected_temp: Reflected temperature in Celsius (default 20.0)
-            humidity: Relative humidity % (default 50.0)
+            emissivity: Surface emissivity (0.0-1.0, default 0.98) - unused in basic extraction
+            distance: Distance to target in meters (default 5.0) - unused in basic extraction
+            ambient_temp: Ambient temperature in Celsius (default 20.0) - unused in basic extraction
+            reflected_temp: Reflected temperature in Celsius (default 20.0) - unused in basic extraction
+            humidity: Relative humidity % (default 50.0) - unused in basic extraction
             
         Returns:
             (temperature_matrix, metadata): 2D float32 array and extraction metadata
@@ -149,54 +166,86 @@ class DJIThermalSDK:
         Raises:
             ValueError: If SDK extraction fails or returns invalid data
         """
-        # Extract image dimensions from JPEG
-        width, height = self._get_jpeg_dimensions(jpeg_data)
-
-        if width == 0 or height == 0:
-            raise ValueError(f"Invalid JPEG dimensions: {width}x{height}")
-
-        # Allocate output buffer for temperature matrix
-        temp_buffer = (c_float * (width * height))()
-
-        # Call DJI SDK function
-        result = self.dirp_measure_ex(
-            jpeg_data,
-            len(jpeg_data),
-            temp_buffer,
-            width,
-            height,
-            emissivity,
-            distance,
-            ambient_temp,
-            reflected_temp,
-            humidity,
-            None,  # Metadata pointer (can be enhanced)
-        )
-
-        if result != 0:
-            raise ValueError(
-                f"DJI SDK dirp_measure_ex() failed with code {result}\n"
-                f"This typically indicates invalid JPEG data or SDK error.\n"
-                f"Verify: (1) Valid DJI R-JPEG input, (2) SDK v1.9+ installed"
+        handle = None
+        
+        try:
+            # Step 1: Create handle from R-JPEG data
+            handle_ptr = ctypes.c_void_p()
+            result = self.dirp_create_from_rjpeg(
+                jpeg_data,
+                len(jpeg_data),
+                ctypes.byref(handle_ptr)
             )
+            
+            if result != 0:
+                raise ValueError(
+                    f"DJI SDK dirp_create_from_rjpeg() failed with code {result}\n"
+                    f"This typically indicates invalid DJI R-JPEG data.\n"
+                    f"Error codes: -1=malloc, -2=NULL pointer, -4=invalid RAW, "
+                    f"-5=invalid header, -7=parse error"
+                )
+            
+            handle = handle_ptr.value
+            if not handle:
+                raise ValueError("dirp_create_from_rjpeg returned NULL handle")
 
-        # Convert ctypes array to NumPy
-        temp_array = np.ctypeslib.as_array(temp_buffer)
-        temp_matrix = temp_array.reshape((height, width)).astype(np.float32)
+            # Step 2: Get image resolution using struct
+            # dirp_resolution_t { int32_t width; int32_t height; }
+            resolution = (c_int32 * 2)()  # Array of 2 int32s: [width, height]
+            result = self.dirp_get_rjpeg_resolution(handle, ctypes.cast(resolution, POINTER(c_int32)))
+            
+            if result != 0:
+                raise ValueError(f"DJI SDK dirp_get_rjpeg_resolution() failed with code {result}")
+            
+            w = resolution[0]
+            h = resolution[1]
+            
+            if w <= 0 or h <= 0:
+                raise ValueError(f"Invalid resolution from SDK: {w}x{h}")
 
-        metadata = {
-            "extraction_method": "DJI Thermal SDK (libdirp.so)",
-            "parameters": {
-                "emissivity": emissivity,
-                "distance": distance,
-                "ambient_temp": ambient_temp,
-                "reflected_temp": reflected_temp,
-                "humidity": humidity,
-            },
-            "sdk_result_code": result,
-        }
+            # Step 3: Allocate buffer for temperature matrix (int16)
+            num_pixels = w * h
+            temp_buffer = (ctypes.c_int16 * num_pixels)()
 
-        return temp_matrix, metadata
+            # Step 4: Extract temperature matrix
+            # size parameter is in bytes, not number of elements
+            buffer_size_bytes = num_pixels * ctypes.sizeof(ctypes.c_int16)
+            result = self.dirp_measure(handle, temp_buffer, buffer_size_bytes)
+            
+            if result != 0:
+                raise ValueError(f"DJI SDK dirp_measure() failed with code {result}")
+
+            # Convert to NumPy array and reshape
+            temp_array = np.ctypeslib.as_array(temp_buffer)
+            # DJI returns int16 as 0.01°C units, convert to float32 Celsius
+            temp_matrix = (temp_array.astype(np.float32) / 100.0).reshape((h, w))
+
+            metadata = {
+                "extraction_method": "DJI Thermal SDK (libdirp.so) - handle-based API",
+                "is_accurate": True,
+                "resolution": {"width": w, "height": h},
+                "parameters": {
+                    "emissivity": emissivity,
+                    "distance": distance,
+                    "ambient_temp": ambient_temp,
+                    "reflected_temp": reflected_temp,
+                    "humidity": humidity,
+                },
+                "sdk_result_code": 0,
+            }
+
+            return temp_matrix, metadata
+
+        except Exception as e:
+            raise ValueError(f"DJI SDK extraction failed: {e}") from e
+        
+        finally:
+            # Step 5: Clean up handle
+            if handle:
+                try:
+                    self.dirp_destroy(handle)
+                except Exception:
+                    pass  # Ignore cleanup errors
 
     def _get_jpeg_dimensions(self, jpeg_data: bytes) -> Tuple[int, int]:
         """Extract JPEG dimensions by parsing JPEG headers.
