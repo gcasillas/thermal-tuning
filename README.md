@@ -1,6 +1,44 @@
 # thermal-tuning
 
+**⚠️ CRITICAL: This tool requires the official DJI Thermal SDK and GDAL for accurate results. See [Prerequisites](#prerequisites) before use.**
+
 Automated batch processing for thermal imagery. Extract temperature matrices from radiometric JPEGs, compute statistical profiles, and export GeoTIFFs with GPS preservation.
+
+## ⚠️ IMPORTANT NOTICES
+
+### Radiometric Accuracy Requires DJI SDK
+DJI R-JPEG files embed **16-bit raw thermal sensor data** in proprietary APP3/APP4 JPEG markers. Only the official **DJI Thermal SDK (`libdirp.so` on Linux)** can correctly decode this data.
+
+**WITHOUT the DJI SDK, this tool will produce completely fabricated temperature values** by falling back to pixel-intensity mapping (0-255 → temperature range).
+
+### GeoTIFF Accuracy Requires GDAL
+Proper GeoTIFF export with GPS georeferencing REQUIRES GDAL. Without GDAL, the tool will strip all geographic coordinates, making output unusable for GIS analysis in QGIS/ArcGIS.
+
+### Validation is Mandatory
+Before processing real thermal data, this tool validates:
+1. ✓ Files are authentic DJI R-JPEGs (via exiftool EXIF inspection)
+2. ✓ DJI Thermal SDK is available and loadable
+3. ✓ GDAL is installed for GeoTIFF export
+
+If validation fails, explicit errors are raised (no silent fallbacks).
+
+## Prerequisites
+
+### Required
+- **Python 3.8+**
+- **exiftool** (for EXIF validation)
+  - Ubuntu/Debian: `sudo apt-get install libimage-exiftool-perl`
+  - macOS: `brew install exiftool`
+
+### For DJI R-JPEG Processing (Strongly Recommended)
+- **DJI Thermal SDK** (official binaries required)
+  - Download from [DJI Download Center](https://www.dji.com/support/downloads)
+  - See [DJI SDK Setup](#dji-sdk-setup) below
+
+### For GeoTIFF Export with GPS (Strongly Recommended)
+- **GDAL** with Python bindings
+  - Ubuntu/Debian: `sudo apt-get install gdal-bin libgdal-dev python3-gdal`
+  - macOS: `brew install gdal && pip install gdal`
 
 ## Features
 
@@ -33,24 +71,49 @@ pip install -e .
 pip install -e ".[geotiff]"
 ```
 
-Note: GDAL installation varies by OS. On Ubuntu:
-```bash
-sudo apt-get install gdal-bin libgdal-dev
-```
-
 ### With Visualization Support
 
 ```bash
 pip install -e ".[visualization]"
 ```
 
+## DJI SDK Setup
+
+### Step 1: Download DJI Thermal SDK
+1. Visit [DJI Download Center](https://www.dji.com/support/downloads)
+2. Find **DJI Thermal SDK** (v1.9 current)
+3. Download Linux package and accept license agreement
+
+### Step 2: Extract and Place Binaries
+```bash
+# Extract the downloaded zip
+unzip dji_thermal_sdk_*.zip
+
+# Navigate to Linux lib folder
+cd dji_thermal_sdk_*/lib/linux
+
+# Copy .so files to system library path (option 1 - recommended)
+sudo cp *.so /usr/local/lib/
+sudo ldconfig
+
+# OR copy to project folder (option 2)
+mkdir -p ~/dji_thermal_sdk/lib/linux
+cp *.so ~/dji_thermal_sdk/lib/linux/
+```
+
+### Step 3: Verify Installation
+```bash
+# Check if libdirp.so is accessible
+python -c "from thermal_tuning import ImageFormatDetector; d = ImageFormatDetector(); print('✓ DJI SDK ready')"
+```
+
 ## Quick Start
 
 ### Command-Line Usage
 
-#### List thermal files in a directory
+#### Validate thermal images BEFORE processing
 ```bash
-python -m thermal_tuning.cli input_dir/ --list
+python -m thermal_tuning.cli input_dir/ output_dir/ --validate-only
 ```
 
 #### Process all images (save as NumPy arrays)

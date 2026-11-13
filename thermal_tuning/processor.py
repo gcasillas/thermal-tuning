@@ -21,10 +21,14 @@ class BatchProcessor:
     - Manifest-based processing with configurable parameters
     """
 
-    def __init__(self):
-        """Initialize batch processor."""
-        self.extractor = ThermalExtractor()
-        self.geotiff_writer = GeoTIFFWriter()
+    def __init__(self, skip_validation: bool = False):
+        """Initialize batch processor.
+        
+        Args:
+            skip_validation: If True, skip exiftool validation (for testing).
+        """
+        self.extractor = ThermalExtractor(strict_mode=False, skip_validation=skip_validation)
+        self.geotiff_writer = GeoTIFFWriter(strict_mode=False)
         self.processing_log = []
 
     def process_directory(

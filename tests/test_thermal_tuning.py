@@ -22,13 +22,15 @@ class TestThermalExtractor:
 
     def test_initialization(self):
         """Test extractor initialization."""
-        extractor = ThermalExtractor()
+        # Use skip_validation=True for testing (exiftool not available in test env)
+        extractor = ThermalExtractor(strict_mode=False, skip_validation=True)
         assert extractor is not None
         assert hasattr(extractor, "extract_temperature_matrix")
 
     def test_extract_statistics(self):
         """Test statistics extraction from temperature matrix."""
-        extractor = ThermalExtractor()
+        # Use skip_validation=True for testing (exiftool not available in test env)
+        extractor = ThermalExtractor(strict_mode=False, skip_validation=True)
         
         # Create mock temperature data
         temp_matrix = np.array([
@@ -48,7 +50,7 @@ class TestThermalExtractor:
 
     def test_isolate_threshold_regions(self):
         """Test threshold-based region isolation."""
-        extractor = ThermalExtractor()
+        extractor = ThermalExtractor(strict_mode=False, skip_validation=True)
         
         temp_matrix = np.array([
             [10.0, 20.0, 30.0],
@@ -75,7 +77,7 @@ class TestThermalExtractor:
             img_path = tmpdir / "test.jpg"
             img.save(img_path)
             
-            extractor = ThermalExtractor()
+            extractor = ThermalExtractor(strict_mode=False, skip_validation=True)
             temp_matrix, metadata = extractor.extract_temperature_matrix(img_path)
             
             # Check dimensions match input
@@ -92,7 +94,7 @@ class TestBatchProcessor:
 
     def test_initialization(self):
         """Test batch processor initialization."""
-        processor = BatchProcessor()
+        processor = BatchProcessor(skip_validation=True)
         assert processor is not None
         assert hasattr(processor, "process_directory")
 
@@ -103,7 +105,7 @@ class TestBatchProcessor:
             output_dir = Path(tmpdir) / "output"
             input_dir.mkdir()
             
-            processor = BatchProcessor()
+            processor = BatchProcessor(skip_validation=True)
             results = processor.process_directory(
                 input_dir=input_dir,
                 output_dir=output_dir,
@@ -126,7 +128,7 @@ class TestBatchProcessor:
                 img = Image.fromarray(img_data, mode="RGB")
                 img.save(input_dir / f"thermal_{i}.jpg")
             
-            processor = BatchProcessor()
+            processor = BatchProcessor(skip_validation=True)
             results = processor.process_directory(
                 input_dir=input_dir,
                 output_dir=output_dir,
@@ -241,7 +243,7 @@ def temp_test_image():
 
 def test_full_workflow(temp_test_image):
     """Integration test: full extraction + statistics + threshold workflow."""
-    extractor = ThermalExtractor()
+    extractor = ThermalExtractor(strict_mode=False, skip_validation=True)
     
     # Extract temperature
     temp_matrix, metadata = extractor.extract_temperature_matrix(temp_test_image)

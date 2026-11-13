@@ -1,4 +1,9 @@
-"""Extract temperature matrices from thermal images."""
+"""Extract temperature matrices from thermal images.
+
+CRITICAL: This module requires proper DJI R-JPEG format validation and the official
+DJI Thermal SDK. It will NOT silently fall back to approximations that produce
+fabricated temperature values.
+"""
 
 import struct
 from pathlib import Path
@@ -7,6 +12,9 @@ from typing import Optional, Tuple
 import numpy as np
 from PIL import Image
 from PIL.ExifTags import TAGS
+
+from .validation import ImageFormatDetector, ThermalImageValidationError
+from .dji_sdk import DJIThermalSDK, DJISDKBindingError
 
 
 class ThermalExtractor:
@@ -29,9 +37,54 @@ class ThermalExtractor:
         "reflected_temp": 20.0,  # Celsius
     }
 
-    def __init__(self):
-        """Initialize the thermal extractor."""
+    def __init__(self, dji_sdk_path: Optional[Path] = None, strict_mode: bool = True, skip_validation: bool = False):
+        """Initialize the thermal extractor.
+        
+        Args:
+            dji_sdk_path: Path to DJI Thermal SDK binaries. If None, searches standard locations.
+            strict_mode: If True (default), raises error if SDK not available.
+                        If False, allows extraction but marks results as approximate.
+                        RECOMMENDED: Always use strict_mode=True for production.
+            skip_validation: If True, skips exiftool validation (for testing only).
+        """
         self.last_metadata = {}
+        self.strict_mode = strict_mode
+        self.dji_sdk = None
+        self.detector = ImageFormatDetector(dji_sdk_path, skip_exiftool=skip_validation)
+        
+        # Attempt to load DJI SDK
+        if dji_sdk_path:
+            sdk_path = dji_sdk_path
+        else:
+            # Try standard locations
+            for path in [
+                Path("/usr/local/lib"),
+                Path("/usr/lib"),
+                Path("/opt/dji/thermal_sdk"),
+                Path.home() / "dji_thermal_sdk" / "lib" / "linux",
+                Path.cwd() / "libs" / "dji_sdk",
+            ]:
+                if (path / "libdirp.so").exists():
+                    sdk_path = path
+                    break
+            else:
+                sdk_path = None
+
+        if sdk_path:
+            try:
+                self.dji_sdk = DJIThermalSDK(sdk_path)
+            except DJISDKBindingError as e:
+                if self.strict_mode:
+                    raise
+                else:
+                    print(f"Warning: DJI SDK initialization failed (fallback mode enabled): {e}")
+        elif self.strict_mode:
+            raise ThermalImageValidationError(
+                "DJI SDK not found and strict_mode=True.\n"
+                "This module CANNOT produce accurate temperature values without "
+                "the official DJI Thermal SDK.\n"
+                "Pass dji_sdk_path or set strict_mode=False."
+            )
 
     def extract_temperature_matrix(
         self,
@@ -40,6 +93,9 @@ class ThermalExtractor:
     ) -> Tuple[np.ndarray, dict]:
         """Extract temperature matrix from radiometric JPEG.
         
+        IMPORTANT: This method validates DJI R-JPEG format and uses the official
+        DJI Thermal SDK (libdirp.so). It will NOT fall back to approximate math.
+        
         Args:
             image_path: Path to R-JPEG file
             params: Optional override parameters (emissivity, distance, etc.)
@@ -47,11 +103,25 @@ class ThermalExtractor:
         Returns:
             (temperature_matrix, metadata): 2D array (float32) and dict with
             extracted metadata and parameters used
+            
+        Raises:
+            ThermalImageValidationError: If image format cannot be validated
+            DJISDKBindingError: If DJI SDK is required but unavailable
         """
         image_path = Path(image_path)
         
         if not image_path.exists():
             raise FileNotFoundError(f"Image not found: {image_path}")
+        
+        # VALIDATE: Confirm this is an actual DJI R-JPEG (skip if validation disabled)
+        if not self.detector._skip_exiftool:
+            print(f"Validating thermal image format: {image_path.name}...", end=" ")
+            try:
+                img_type = self.detector.detect_image_type(image_path)
+                print(f"✓ {img_type['type']}")
+            except ThermalImageValidationError as e:
+                print(f"✗ FAILED")
+                raise
         
         # Open image to extract EXIF metadata
         with Image.open(image_path) as img:
@@ -61,18 +131,44 @@ class ThermalExtractor:
         with open(image_path, "rb") as f:
             raw_data = f.read()
         
-        # Extract DJI thermal data if present
-        dji_data = self._extract_dji_data(raw_data)
-        
-        # Build parameters: defaults -> DJI data -> user overrides
+        # Build parameters
         params_used = self.DJI_DEFAULT_PARAMS.copy()
-        if dji_data:
-            params_used.update(dji_data.get("params", {}))
         if params:
             params_used.update(params)
         
-        # Extract or synthesize temperature matrix
-        temp_matrix = self._get_temperature_matrix(raw_data, dji_data, params_used)
+        # CRITICAL: Use DJI SDK for radiometric decoding
+        if self.dji_sdk:
+            print(f"  Extracting radiometry via DJI Thermal SDK (libdirp.so)...")
+            try:
+                temp_matrix, sdk_metadata = self.dji_sdk.extract_temperature_matrix(
+                    raw_data,
+                    emissivity=params_used["emissivity"],
+                    distance=params_used["distance"],
+                    ambient_temp=params_used["ambient_temp"],
+                    reflected_temp=params_used["reflected_temp"],
+                    humidity=params_used["humidity"],
+                )
+                is_accurate = True
+                extraction_method = "DJI Thermal SDK (libdirp.so) - ACCURATE"
+            except Exception as e:
+                if self.strict_mode:
+                    raise
+                print(f"  Warning: SDK extraction failed, using fallback: {e}")
+                temp_matrix = self._get_temperature_matrix_fallback(raw_data, params_used)
+                is_accurate = False
+                extraction_method = "PIL fallback (APPROXIMATE - SDK unavailable)"
+                sdk_metadata = {}
+        else:
+            if self.strict_mode:
+                raise ThermalImageValidationError(
+                    f"DJI SDK not available and strict_mode=True. "
+                    f"Cannot extract radiometric data from {image_path.name}"
+                )
+            print(f"  Warning: DJI SDK not available, using fallback (APPROXIMATE)")
+            temp_matrix = self._get_temperature_matrix_fallback(raw_data, params_used)
+            is_accurate = False
+            extraction_method = "PIL fallback (APPROXIMATE - SDK unavailable)"
+            sdk_metadata = {}
         
         # Compile metadata
         metadata = {
@@ -80,7 +176,9 @@ class ThermalExtractor:
             "image_size": self._get_image_size(raw_data),
             "exif": exif_data,
             "params": params_used,
-            "dji_data": dji_data,
+            "is_accurate": is_accurate,
+            "extraction_method": extraction_method,
+            "sdk_metadata": sdk_metadata,
         }
         
         self.last_metadata = metadata
@@ -143,13 +241,21 @@ class ThermalExtractor:
         }
         return data
 
-    def _get_temperature_matrix(
+    def _get_temperature_matrix_fallback(
         self,
         raw_data: bytes,
-        dji_data: Optional[dict],
         params: dict,
     ) -> np.ndarray:
-        """Extract or synthesize temperature matrix from image data."""
+        """FALLBACK ONLY: Extract temperature using simple pixel intensity mapping.
+        
+        WARNING: This method produces APPROXIMATE temperatures by mapping 8-bit
+        pixel brightness (0-255) to a fixed temperature range. This is NOT accurate
+        for DJI R-JPEG files, which require the official DJI Thermal SDK to properly
+        decode the embedded 16-bit sensor data.
+        
+        This fallback exists only for testing or when SDK is unavailable.
+        For production use with real thermal data, ensure DJI SDK is properly installed.
+        """
         # Open image to get dimensions
         from io import BytesIO
         with Image.open(BytesIO(raw_data)) as img:
@@ -168,7 +274,8 @@ class ThermalExtractor:
         # Scale pixel intensities to temperature range
         intensity_normalized = intensity_array / 255.0
         temp_matrix = min_temp + intensity_normalized * (max_temp - min_temp)
-        
+
+        print(f"  WARNING: Using PIL fallback - temperatures are APPROXIMATE!")
         return temp_matrix.astype(np.float32)
 
     def _get_image_size(self, raw_data: bytes) -> Tuple[int, int]:

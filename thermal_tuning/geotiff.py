@@ -1,4 +1,9 @@
-"""Export thermal data to GeoTIFF format with GPS metadata."""
+"""Export thermal data to GeoTIFF format with GPS metadata.
+
+CRITICAL: This module requires GDAL for proper GeoTIFF export with georeferencing.
+WITHOUT GDAL, the GeoTIFF output will lose all geographic coordinates and be useless
+for GIS analysis in QGIS/ArcGIS.
+"""
 
 from pathlib import Path
 from typing import Optional
@@ -12,15 +17,42 @@ except ImportError:
     GDAL_AVAILABLE = False
 
 
-class GeoTIFFWriter:
-    """Write temperature matrices to GeoTIFF with spatial/metadata preservation."""
+class GDALRequiredError(Exception):
+    """Raised when GDAL is required but not available."""
+    pass
 
-    def __init__(self):
-        """Initialize GeoTIFF writer."""
-        if not GDAL_AVAILABLE:
-            print("Warning: GDAL not available. GeoTIFF export requires: pip install gdal")
+
+class GeoTIFFWriter:
+    """Write temperature matrices to GeoTIFF with spatial/metadata preservation.
+    
+    IMPORTANT: GDAL is REQUIRED for proper GeoTIFF export. Without GDAL, geographic
+    coordinates are stripped and the output is useless for GIS workflows.
+    """
+
+    def __init__(self, strict_mode: bool = True):
+        """Initialize GeoTIFF writer.
         
+        Args:
+            strict_mode: If True (default), raises error if GDAL not available.
+                        If False, allows fallback but marks output as incomplete.
+        """
         self.gdal_available = GDAL_AVAILABLE
+        self.strict_mode = strict_mode
+        
+        if not GDAL_AVAILABLE and self.strict_mode:
+            raise GDALRequiredError(
+                "GDAL not installed. This is REQUIRED for proper GeoTIFF export "
+                "with GPS georeferencing.\n\n"
+                "Without GDAL, GeoTIFF output will lose all geographic coordinates, "
+                "making it impossible to use in QGIS or ArcGIS.\n\n"
+                "Install GDAL:\n"
+                "  Ubuntu/Debian: sudo apt-get install gdal-bin libgdal-dev\n"
+                "  macOS: brew install gdal\n"
+                "  Then: pip install gdal\n\n"
+                "Or pass strict_mode=False to allow incomplete output (NOT RECOMMENDED)."
+            )
+        elif not GDAL_AVAILABLE:
+            print("Warning: GDAL not available - GeoTIFF output will lose GPS coordinates")
 
     def write(
         self,
