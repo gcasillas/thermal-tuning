@@ -78,6 +78,15 @@ Batch-convert DJI thermal frames into 32-bit temperature GeoTIFFs while:
 - Maintaining radiometric calibration parameters (emissivity, distance, ambient temp)
 - Ready for analysis in QGIS, ArcGIS, or custom spatial tools
 
+### 🎨 Publication-Ready Thermal Visualizations
+Generate polished analytics from your processed thermal data:
+- **False-Color Heatmaps:** Perceptual colormaps (turbo) for instant thermal contrast
+- **Temperature Histograms:** Statistical distributions with ±1σ annotations
+- **Anomaly Detection Masks:** Binary hotspot overlays with threshold isolation
+- **Flight Path Maps:** GPS scatter plots color-coded by mean frame temperature
+
+Perfect for academic papers, technical reports, and anomaly detection workflows. See [Visualization Guide](VISUALIZATION_GUIDE.md) for details.
+
 ## Installation
 
 ### Basic Installation
@@ -167,6 +176,38 @@ python -m thermal_tuning.cli thermal_images/ output/ \
   --ambient-temp 25 \
   --humidity 60
 ```
+
+### Generate Publication-Ready Visualizations
+
+After batch processing, generate polished thermal analytics for reports and presentations:
+
+#### Basic visualization (all four deliverables)
+```bash
+python3 generate_visuals.py
+```
+
+This produces:
+- `*_heatmap.png` — False-color thermal orthoview (300 DPI)
+- `*_histogram.png` — Temperature distribution with ±1σ annotations
+- `*_hotspot_mask.png` — Side-by-side anomaly detection overlay
+- `01_flight_thermal_map.png` — GPS flight path color-coded by mean temperature
+
+#### Use a different frame for heatmap/histogram/mask
+```bash
+python3 visualize.py --sample-frame 10
+```
+
+#### Custom hotspot threshold (e.g., isolate pixels above 4.0°C)
+```bash
+python3 visualize.py --threshold 4.0
+```
+
+#### Advanced: process alternate dataset
+```bash
+python3 visualize.py --output-dir /path/to/other/thermal/data
+```
+
+**For comprehensive documentation**, see [VISUALIZATION_GUIDE.md](VISUALIZATION_GUIDE.md).
 
 ## ⚡ IMPORTANT: Cache Clearing
 
